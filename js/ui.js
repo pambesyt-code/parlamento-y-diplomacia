@@ -47,7 +47,7 @@ function colorProvincia(p, i) {
 function construirMapa() {
   const [x, y, w, h] = GEO.viewBox;
   let tierra = '', provs = '', rotulos = '';
-  for (const p of PROVINCIAS) {
+  for (const p of [...PROVINCIAS].sort((a,b)=>Number(!!a.comunidad)-Number(!!b.comunidad))) {
     const g = GEO.provs[p.id];
     tierra += g.d;
     provs += `<path class="prov" id="prov-${p.id}" data-a="prov" data-prov="${p.id}" d="${g.d}"/>`;
@@ -65,7 +65,7 @@ function construirMapa() {
       <pattern id="rayas" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3.200" height="7" fill="rgba(27,34,30,.5)"/></pattern>
     </defs>
     <rect class="mar-olas" x="${x - 48}" y="${y}" width="${w + 96}" height="${h}" fill="url(#olas)"/>
-    <path class="tierra-sombra" d="${tierra}" transform="translate(0 5)"/>${provs}
+    ${fondoCartografico()}<path class="tierra-sombra" d="${tierra}" transform="translate(0 5)"/>${provs}
     <path class="f-prov" d="${GEO.fronteraProv}"/><path class="f-costa" d="${GEO.costa}"/><path class="f-pais" d="${GEO.fronteraPais}"/>
     <g id="mapa-guerra"></g><path id="mapa-sel" class="f-sel" d=""/>${rotulos}<g id="mapa-pips"></g>`;
   $('#mapa-pips')._html = $('#mapa-guerra')._html = null;
@@ -426,6 +426,7 @@ function tabProvincia() {
   if (anexionesRecientes(estado).some(a => a.prov === p.id)) rasgos.push(chip('Recién anexionada: hay resistencia', 'neg'));
 
   return `<button class="enlace" data-a="provTodas">${ico('atras')} Todas las provincias</button>
+    ${estado.comunidades?.[p.id] ? `<small>${esc(estado.comunidades[p.id])}</small>` : ''}
     <h2>${p.nombre}${p.capital && p.origen === PAIS_JUGADOR.id ? ' <small>capital</small>' : ''}</h2>
     <div class="chips">${rasgos.join('')}</div>
     <div class="solares">${solares.join('')}</div>
@@ -577,7 +578,8 @@ function tabParlamento() {
     <div class="encuesta"><div class="tarjeta-cab"><b>Encuesta</b><span class="cuenta">si hoy hubiera elecciones</span></div>
       <div class="encuesta-barra">${ORDEN_HEMICICLO.map(pid => `<span style="width:${enc[pid] / ESCANOS * 100}%;background:${partidoInfo(s, pid).color}" title="${nombrePartido(pid)}: ${enc[pid]} escaños">${enc[pid] >= 18 ? enc[pid] : ''}</span>`).join('')}</div>
       <p class="nota">${pronostico} La mayoría absoluta son ${MAYORIA} de los ${ESCANOS} escaños.</p></div>
-    ${htmlPactos()}`;
+    ${htmlPactos()}
+    ${panelRegional(s)}`;
   if (carrera) {
     html += `<p class="nota">Desde la oposición también puedes llevar leyes al pleno. Si sale adelante ganas ${esLider(s) ? 5 : 8} de prestigio,
       4 de apoyo en el partido y mejor imagen entre quienes se benefician. Y seguirá en vigor cuando gobiernes, con su coste.</p>`;
@@ -690,6 +692,11 @@ function tabDiplomacia() {
     <button class="${ui.filtroPais !== 'todos' ? 'activa' : ''}" data-a="filtroPais" data-v="cerca">Vecinos y tratos (${cerca})</button>
     <button class="${ui.filtroPais === 'todos' ? 'activa' : ''}" data-a="filtroPais" data-v="todos">Todos (${vivos.length})</button></div>` : '';
   return `<h2>Diplomacia</h2>
+    <details class="tarjeta"><summary>Elecciones nacionales · 350 escaños</summary>
+      <p>Próxima convocatoria: ${fecha(s.proximaEleccion)}. Mayoría absoluta: 176.</p>
+      ${hemicicloSVG(s.escanos)}
+      ${s.partidos.map(id=>nombrePartido(id)+' · '+s.escanos[id]).join(' / ')}</details>
+    ${panelRegional(s)}
     <p class="nota">Sube la relación para firmar tratados y alianzas. Con −40 o menos te imponen un embargo. Tu influencia es ${influencia(s)}.
       Quedan ${plural(vivos.length, 'país', 'países')} en el mundo: si los conquistas todos, ganas la partida.</p>
     ${filtros}
@@ -1051,7 +1058,9 @@ function htmlEvento() {
 function renderModal() {
   const s = estado, enJuego = ui.pantalla === 'juego' && s;
   let tipo = '', html = '';
-  if (ui.ventana === 'opciones') [tipo, html] = ['opciones', htmlOpciones()];
+  if (enJuego && ui.ventana === 'pausa') [tipo, html] = ['pausa', htmlMenuPartida()];
+  else if (ui.ventana === 'guardados') [tipo, html] = ['guardados', htmlGuardados()];
+  else if (ui.ventana === 'opciones') [tipo, html] = ['opciones', htmlOpciones()];
   else if (ui.ventana === 'ayuda') [tipo, html] = ['ayuda', htmlAyuda(false)];
   else if (ui.ventana === 'privacidad') [tipo, html] = ['ayuda', htmlPrivacidad()];
   else if (ui.ventana === 'novedades') [tipo, html] = ['ayuda', htmlNovedades()];
@@ -1182,14 +1191,48 @@ const acciones = {
     if (d.k === 'doctrina') Object.assign(ui.cfg, { intervencion: DOCTRINAS[d.v].intervencion, social: DOCTRINAS[d.v].social, forma: DOCTRINAS[d.v].forma });
     // Un partido provincial lo fundas tú.
     if (ui.cfg.modo === 'provincial') ui.cfg.propio = true;
+    if (ui.cfg.listaPartidos && ['modo', 'propio', 'partidoId', 'nPartidos'].includes(d.k)) ui.cfg.listaPartidos = listaEscenario(ui.cfg);
   },
+  editarParlamento: () => {
+    ui.cfg.reglas ||= {};
+    ui.cfg.listaPartidos = listaEscenario(ui.cfg);
+  },
+  parlamentoAzar: () => { delete ui.cfg.listaPartidos; delete ui.cfg.ediciones; },
+  candidatura: d => {
+    const zonas = regionesConfig(ui.cfg), ed = (ui.cfg.ediciones ||= {})[d.k] ||= {};
+    const lista = ed.territorios?.some(r => zonas.includes(r)) ? ed.territorios : zonas;
+    const nueva = lista.includes(d.v) ? lista.filter(z=>z!==d.v) : [...lista,d.v];
+    if (nueva.length) ed.territorios = nueva;
+    else aviso('Cada partido necesita al menos una candidatura.');
+  },
+  partidoEditor: d => { ui.partidoEditor = d.v; },
+  categoriaInicial: d => { ui.categoriaInicial = d.v; },
+  leyInicial: d => {
+    const ids = ui.cfg.leyesIniciales || [];
+    if (ids.includes(d.v)) ui.cfg.leyesIniciales = ids.filter(id => id !== d.v);
+    else if (leyInicialDisponible(d.v, ids)) ui.cfg.leyesIniciales = [...ids, d.v];
+  },
+  tipoPartida: d => { ui.cfg.reglas = d.v === '1' ? (ui.cfg.reglas || {}) : null; },
   cfgPrincipio: d => {
     const p = ui.cfg.principios, i = p.indexOf(d.v);
     if (i >= 0) p.splice(i, 1); else if (p.length < MAX_PRINCIPIOS) p.push(d.v);
   },
+  mapaEuropa: () => {
+    ui.cfg.semilla = esEuropa(ui.cfg.semilla) ? semillaAlAzar() : 'EUROPA';
+    if (esEuropa(ui.cfg.semilla)) ui.cfg.pais = EUROPA.paises[ui.cfg.paisEuropa].nombre;
+  },
   otroMapa: () => { ui.cfg.semilla = semillaAlAzar(); },
   // Elegir un símbolo quita las letras, que lo tapaban.
-  cfgEmblema: d => { ui.cfg.emblema = d.v; ui.cfg.letras = ''; if (ui.pantalla === 'sala') enviarPerfil(); },
+  logoAvanzado: d => {
+    ui.logoAvanzado = !ui.logoAvanzado || ui.partidoLogo !== d.v;
+    ui.partidoLogo = d.v;
+    const objetivo = perfilLogoEditor();
+    if (ui.logoAvanzado && !objetivo.capas?.length) objetivo.capas = [{ tipo:'simbolo',simbolo:objetivo.emblema || CATALOGO_PARTIDOS[d.v]?.emblema || 'sol',x:50,y:50,tam:62 }];
+  },
+  anadirCapa: d => { perfilLogoEditor().capas.push({tipo:d.v,texto:'Texto',simbolo:ui.cfg.emblema,x:50,y:50,tam:d.v==='texto'?16:40}); },
+  colorOriginal: d => { delete perfilLogoEditor().capas[+d.v].color; if (ui.pantalla === 'sala') enviarPerfil(); },
+  quitarCapa: d => { perfilLogoEditor().capas.splice(+d.v,1); },
+  cfgEmblema: d => { delete ui.cfg.capas; ui.logoAvanzado=false; ui.cfg.emblema = d.v; ui.cfg.letras = ''; if (ui.pantalla === 'sala') enviarPerfil(); },
   cfgEuropa: d => {
     if (!EUROPA.paises[d.v]) return;
     ui.cfg.paisEuropa = d.v;
@@ -1215,12 +1258,45 @@ const acciones = {
     activarPartida(estado);
     entrarJuego();
   },
-  abrir: d => { ui.ventana = d.v; },
+  abrir: d => {
+    ui.ventana = d.v || null;
+    ui.operacionGuardado = null;
+    ui.mensajeGuardado = '';
+  },
+  ranuraGuardado: d => {
+    if (!RANURAS_GUARDADO.includes(d.v) || enRed() || enTutorial()) return;
+    if (d.k === 'guardar' && !estado) return;
+    if (d.k === 'cargar' && !cargar(d.v)) return;
+    ui.operacionGuardado = { id: d.v, tipo: d.k };
+    ui.mensajeGuardado = '';
+    if (d.k === 'guardar' ? !cargar(d.v) : !estado) acciones.confirmarGuardado();
+  },
+  cancelarGuardado: () => { ui.operacionGuardado = null; },
+  confirmarGuardado: () => {
+    const operacion = ui.operacionGuardado;
+    ui.operacionGuardado = null;
+    if (!operacion || enRed() || enTutorial()) return;
+    const { id, tipo } = operacion;
+    if (tipo === 'guardar' && estado) {
+      ui.mensajeGuardado = guardar(estado, id) ? 'Partida guardada en la ranura ' + id + '.' : 'No se pudo guardar la partida en este navegador.';
+    } else if (tipo === 'cargar') {
+      const partida = cargar(id);
+      if (!partida) { ui.mensajeGuardado = 'No se pudo cargar la partida.'; return; }
+      activarPartida(partida);
+      estado = partida;
+      entrarJuego();
+      guardar(estado);
+    }
+  },
   cerrar: () => { ui.ventana = null; },
   opcion: d => { opciones[d.k] = d.v; aplicarOpciones(); },
   alternar: d => { opciones[d.k] = !opciones[d.k]; aplicarOpciones(); },
   borrarPartida: () => { borrarGuardado(); },
-  salirMenu: () => { if (enRed()) cerrarRed(); salirAlMenu(); },
+  salirMenu: () => {
+    if (enRed()) cerrarRed();
+    else if (estado && !enTutorial()) guardar(estado);
+    salirAlMenu();
+  },
   irNueva: () => irAlMenu('nueva'),
 
   // Multijugador: menú y sala
@@ -1273,6 +1349,7 @@ const acciones = {
   plenoVotar: d => jugar(esOposicion() ? 'oposVotar' : 'plenoVotar', d),
   oposCensura: () => jugar('oposCensura'),
   cerrarSuceso: () => jugar('cerrarSuceso'),
+  region: d => jugar('region',d),
   construir: d => jugar('construir', d),
   demoler: d => jugar('demoler', d),
   prestamo: () => jugar('prestamo'),
@@ -1378,12 +1455,46 @@ document.addEventListener('click', ev => {
     if (!congresoAntes && estado.congreso) setTimeout(() => Sonido.tocar(estado && estado.congreso && estado.congreso.gana ? 'victoria' : 'derrota'), 300);
     if (!ui.tutorial) guardar(estado);
   }
+  const listaLeyes = nombre === 'leyInicial' && el.closest('.lista-escenario');
+  const desplazamiento = listaLeyes ? listaLeyes.scrollTop : 0;
   render();
+  if (listaLeyes) {
+    const lista = $('.lista-escenario');
+    lista.scrollTop = desplazamiento;
+    const foco = lista.querySelector(`[data-v="${el.dataset.v}"]`) || $('.filtros-escenario [aria-pressed="true"]');
+    foco?.focus({ preventScroll: true });
+  }
 });
 
 // Los selectores de color libre de la insignia y el campo de la configuración que cambia cada uno.
 const COLORES_VIVOS = { 'cfg-color': 'color', 'cfg-color2': 'color2', 'cfg-color3': 'colorSimbolo' };
 // Mientras se escribe o se arrastra en la paleta solo se cambia la insignia de la vista previa.
+async function importarImagenLogo(input) {
+  const archivo = input.files[0], objetivo = perfilLogoEditor(), capas = objetivo.capas;
+  if (!archivo || !capas || capas.length >= 12) return;
+  let bitmap;
+  try {
+    if (!['image/png','image/jpeg','image/webp'].includes(archivo.type)) throw Error();
+    bitmap = await createImageBitmap(archivo);
+    const factor = Math.min(1,160/Math.max(bitmap.width,bitmap.height));
+    const lienzo = document.createElement('canvas');
+    lienzo.width = Math.max(1,Math.round(bitmap.width*factor));
+    lienzo.height = Math.max(1,Math.round(bitmap.height*factor));
+    lienzo.getContext('2d').drawImage(bitmap,0,0,lienzo.width,lienzo.height);
+    const src = lienzo.toDataURL('image/webp',0.8);
+    if (!src.startsWith('data:image/webp;')) throw Error();
+    if (objetivo.capas !== capas || capas.length >= 12) return;
+    capas.push({tipo:'imagen', src, x:50, y:50, tam:65});
+    if (ui.pantalla === 'sala') enviarPerfil();
+    render();
+  } catch { aviso('No se pudo abrir la imagen. Elige un archivo PNG, JPG o WebP.'); }
+  finally { bitmap?.close(); input.value = ''; }
+}
+
+function perfilLogoEditor() {
+  if (!ui.partidoLogo) return ui.cfg;
+  return (ui.cfg.ediciones ||= {})[ui.partidoLogo] ||= {};
+}
 function refrescarInsignia() {
   const logo = $('.vista-partido .logo');
   if (logo) logo.outerHTML = logoPartido(ui.cfg, 'grande');
@@ -1393,7 +1504,18 @@ function refrescarInsignia() {
 document.addEventListener('input', ev => {
   const t = ev.target;
   // Mientras se escribe solo se retoca la vista previa: redibujar el formulario quitaría el foco.
-  if (t.id === 'cfg-lider') ui.cfg.lider = t.value;
+  if (t.dataset.atributo) {
+    const capa = perfilLogoEditor().capas[+t.closest('[data-capa]').dataset.capa];
+    capa[t.dataset.atributo] = t.type === 'range' ? +t.value : t.value;
+    const perfil = ui.partidoLogo ? partidoEscenario(ui.cfg,ui.partidoLogo) : ui.cfg;
+    $('.lienzo-insignia').innerHTML = logoPartido(perfil);
+    if (!ui.partidoLogo) refrescarInsignia();
+    else document.querySelector(`.bancada[data-v="${ui.partidoLogo}"] .logo`).outerHTML = logoPartido(perfil);
+  } else if (t.dataset.regla && ui.cfg.reglas) {
+    const k = t.dataset.regla;
+    ui.cfg.reglas[k] = Number(t.value) / (k === 'eventoProb' ? 100 : 1);
+    t.closest('label').querySelector('output').textContent = t.value;
+  } else if (t.id === 'cfg-lider') ui.cfg.lider = t.value;
   else if (t.id === 'cfg-partido') { ui.cfg.partido = t.value; $('#vp-partido').textContent = t.value.trim() || '…'; }
   else if (t.id === 'cfg-pais') {
     ui.cfg.pais = t.value;
@@ -1418,6 +1540,7 @@ document.addEventListener('input', ev => {
     refrescarInsignia();
   } else if (t.id === 'cfg-letras') {
     ui.cfg.letras = limpiarLetras(t.value);
+    if (ui.cfg.letras && !ui.logoAvanzado) delete ui.cfg.capas;
     refrescarInsignia();
   } else if (t.id === 'codigo-sala') ui.codigoSala = t.value.toUpperCase();
   // En la sala, la palabra secreta cambia el mapa al instante; un número, al terminar de escribirlo.
@@ -1425,12 +1548,62 @@ document.addEventListener('input', ev => {
   else if (t.id === 'op-volumen') { opciones.volumen = t.value / 100; aplicarOpciones(); }
 });
 document.addEventListener('change', ev => {
+  if (ev.target.hasAttribute('data-territorial')) {
+    ui.cfg.territorial = ev.target.value;
+    if (ui.pantalla === 'sala') enviarPerfil();
+    render();
+  }
+  if (ev.target.matches('.archivo-logo')) importarImagenLogo(ev.target);
+  if (ev.target.id==='region-vista') {ui.zona=ev.target.value;render();}
+  const campo = ev.target.dataset.bancada;
+  if (campo) {
+    const id = ev.target.closest('[data-editor]').dataset.editor, valor = ev.target.value;
+    if (campo === 'plaza') {
+      ui.cfg.listaPartidos = ui.cfg.listaPartidos.map(pid => pid === id ? valor : pid);
+      ui.partidoEditor = valor;
+    } else if (campo === 'representante' && id === huecoDe(ui.cfg)) {
+      ui.cfg.lider = valor.trim() || CONFIG_BASE.lider;
+    } else {
+      ui.cfg.ediciones ||= {};
+      ui.cfg.ediciones[id] = { ...ui.cfg.ediciones[id], [campo]: campo === 'escanos' ? (valor === '' ? null : limitar(Math.trunc(+valor),0,ESCANOS)) : valor };
+    }
+    if (campo === 'emblema') { delete ui.cfg.ediciones[id].capas; ui.logoAvanzado = false; }
+    if (campo === 'nombre') {
+      const p = partidoEscenario(ui.cfg, id);
+      ev.target.value = p.nombre;
+      document.querySelector(`.bancada[data-v="${id}"] b`).textContent = p.nombre;
+    } else render();
+  }
   if (ev.target.id === 'op-volumen') Sonido.tocar('moneda');
   if (ev.target.id === 'sala-semilla' && soyAnfitrion() && !esEuropa(ev.target.value) && parseInt(ev.target.value.replace(/\D/g, ''), 10)) cambiarConfigSala('semilla', ev.target.value);
+  if (ev.target.dataset.atributo && ui.pantalla === 'sala') enviarPerfil();
   if (COLORES_VIVOS[ev.target.id]) { ui.cfg[COLORES_VIVOS[ev.target.id]] = ev.target.value; if (ui.pantalla === 'sala') enviarPerfil(); render(); }
   if (ev.target.id === 'cfg-letras') { ui.cfg.letras = limpiarLetras(ev.target.value); if (ui.pantalla === 'sala') enviarPerfil(); render(); }
   // En la sala, el nombre del jugador, del partido y del país se mandan al terminar de escribirlos.
   if (ui.pantalla === 'sala' && /^cfg-(lider|partido|pais)$/.test(ev.target.id)) { enviarPerfil(); render(); }
+});
+
+// La captura queda en el lienzo mientras se redibuja el SVG de la insignia.
+document.addEventListener('pointerdown', ev => {
+  const lienzo = ev.target.closest('.lienzo-insignia'), pieza = ev.target.closest('[data-pieza]');
+  if (!lienzo || !pieza || ev.button !== 0) return;
+  const i = +pieza.dataset.pieza, capa = perfilLogoEditor().capas[i];
+  const caja = lienzo.querySelector('.logo').getBoundingClientRect();
+  const inicio = { x: ev.clientX, y: ev.clientY, cx:capa.x, cy:capa.y };
+  const mover = e => {
+    if (e.pointerId !== ev.pointerId) return;
+    for (const [k,n] of [['x',inicio.cx+(e.clientX-inicio.x)*100/caja.width],['y',inicio.cy+(e.clientY-inicio.y)*100/caja.height]]) {
+      const control = document.querySelector(`[data-capa="${i}"] [data-atributo="${k}"]`);
+      control.value = limitar(Math.round(n));
+      control.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+  };
+  lienzo.setPointerCapture(ev.pointerId);
+  lienzo.addEventListener('pointermove',mover);
+  lienzo.addEventListener('lostpointercapture',() => {
+    lienzo.removeEventListener('pointermove',mover);
+    if (ui.pantalla === 'sala') enviarPerfil();
+  },{once:true});
 });
 
 document.addEventListener('keydown', ev => {
@@ -1476,3 +1649,24 @@ if (typeof ResizeObserver === 'function') {
   new ResizeObserver(() => document.documentElement.style.setProperty('--alto-cab', $('.cabecera').offsetHeight + 'px')).observe($('.cabecera'));
 }
 render();
+function panelRegional(s) {
+  if(!s.comunidades) return '';
+  const zonas=[...new Set(Object.values(s.comunidades))].sort(), z=zonas.includes(ui.zona)?ui.zona:zonas[0];
+  const g=s.ejecutivos?.[z], v=s.asambleas?.[z], meses=s.proximasAutonomicas-s.mes;
+  const boton=(id,n,ok=true)=>`<button class="btn" data-a="region" data-zona="${esc(z)}" data-v="${id}" ${ok?'':'disabled'}>${n}</button>`;
+  let contenido='';
+  if (g && v) {
+    const total=Object.values(v).reduce((a,b)=>a+b,0), p=g.pendiente;
+    contenido=`<h3>${logoPartido(partidoInfo(s,g.partido),'mini')} ${nombrePartido(g.partido)} preside</h3>
+      ${hemicicloSVG(v)}<p>${v[g.partido]>total/2?'Mayoría absoluta':g.socios?.length?'Coalición con '+g.socios.map(nombrePartido).join(', '):'Gobierno en minoría'} · ${v[g.partido]} de ${total} escaños</p>
+      <p>${Object.entries(v).filter(([,n])=>n).sort((a,b)=>b[1]-a[1]).map(([id,n])=>nombrePartido(id)+' '+n).join(' / ')}</p>
+      <p>Presupuesto autonómico: <b>${g.caja}</b> · Iniciativas ejecutadas: ${g.cumplidos}</p><p>${esc(g.resumen)}</p>`;
+    if(p) contenido+=`<p><b>Pendiente de autorización estatal</b> · ${PLANES_REGIONALES[p.tipo]}${p.prov?' en '+esc(PROV_POR_ID[p.prov].nombre):''} · Coste: ${p.prov?costeEdificio(s,p.tipo):35}</p>${s.modo==='gobierno'?boton('si','Autorizar')+boton('no','Rechazar'):''}`;
+    else if(s.mes<g.siguiente) contenido+='<p>Próxima iniciativa: '+fecha(g.siguiente)+'</p>';
+    else if(g.partido===ID_JUGADOR) contenido+=Object.entries(PLANES_REGIONALES).map(([id,n])=>boton(id,(autonomiaPropia(s,id)?'Ejecutar':'Proponer')+' · '+n+' ('+(id==='becas'?35:costeEdificio(s,id))+')',!!iniciativaRegional(s,z,id))).join(' ');
+    contenido+='<p class="nota">Competencias propias: '+(Object.keys(PLANES_REGIONALES).filter(t=>autonomiaPropia(s,t)).map(t=>PLANES_REGIONALES[t]).join(', ') || 'ninguna')+'. Las demás iniciativas requieren autorización estatal.</p>';
+  }
+  return `<section class="tarjeta"><h3>Elecciones autonómicas · 110 escaños</h3><label>Comunidad <select id="region-vista">${zonas.map(n=>`<option value="${esc(n)}" ${n===z?'selected':''}>${esc(n)}</option>`).join('')}</select></label>
+  <p>Próximas elecciones: ${fecha(s.proximasAutonomicas)} · Faltan ${meses} meses</p>${contenido || 'Primera investidura pendiente.'}
+  ${meses<=3 && candidatura(s,ID_JUGADOR,z)?boton('campana',s.campanaRegional?.[z]?'Acto celebrado':'Acto de campaña · 1 CP',s.cp>0 && !s.campanaRegional?.[z]):''}</section>`;
+}

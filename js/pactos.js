@@ -23,6 +23,8 @@ function posicionPartido(s, pid) {
 }
 
 function distanciaIdeologica(s, a, b) {
+  const bloqueA = bloqueConfigurado(s,a), bloqueB = bloqueConfigurado(s,b);
+  if (bloqueA || bloqueB) return bloqueA === bloqueB ? 0 : 8;
   const A = posicionPartido(s, a), B = posicionPartido(s, b);
   const forma = A.forma !== 'neutral' && B.forma !== 'neutral' && A.forma !== B.forma ? 0.4 : 0;
   return Math.hypot(A.x - B.x, (A.y - B.y) * 0.8) + forma;
@@ -128,7 +130,13 @@ function formarGobiernoInicial(s) {
   s.pactos = {};
   s.minoria = false;
   if (!usaPactos(s)) return;
-  autoPactar(s, true);
+  const bloque = bloqueConfigurado(s,ID_JUGADOR);
+  if (bloque) {
+    for (const id of partidosIA(s).filter(id => bloqueConfigurado(s,id) === bloque)) {
+      const ley = leyPedida(s,id);
+      s.pactos[id] = { desde:0, ley, limite:MESES_PACTO, estado:ley ? 'pendiente' : 'cumplido' };
+    }
+  } else autoPactar(s, true);
   s.minoria = escanosBloque(s) < MAYORIA;
 }
 

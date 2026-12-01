@@ -1,7 +1,7 @@
 'use strict';
 // Datos del juego: todo lo que se puede equilibrar o ampliar sin tocar las reglas.
 
-const VERSION = '2.5.1';
+const VERSION = '2.6.1';
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const ANIO_INICIAL = 2030;
 const CP_MAXIMO = 10;
@@ -26,6 +26,22 @@ const DIFICULTADES = {
   normal: { nombre: 'Normal', desc: 'Gobernar desgasta: hay que ganarse cada voto.', dinero: 250, admin: 64, apoyoBase: 48, desgaste: 4, eventoProb: 0.45, apoyoOposicion: 38, fuerzaGobierno: 1.6, apoyoLider: 62, interno: 18 },
   dificil: { nombre: 'Difícil', desc: 'Poco dinero, muchas crisis y un electorado exigente.', dinero: 160, admin: 79, apoyoBase: 45, desgaste: 3, eventoProb: 0.55, apoyoOposicion: 34, fuerzaGobierno: 1.7, apoyoLider: 72, interno: 12 },
 };
+
+// Límites y unidades compartidos por el editor y el motor.
+const REGLAS_PARTIDA = {
+  dinero: ['Tesoro inicial', 0, 2000, 1],
+  cp: ['Capital político inicial', 0, CP_MAXIMO, 1],
+  estabilidad: ['Estabilidad inicial', 1, 100, 1],
+  admin: ['Gasto mensual de administración', 0, 200, 1],
+  apoyoBase: ['Apoyo de referencia al gobierno', 0, 100, 1],
+  desgaste: ['Meses para perder un punto de apoyo al gobernar', 1, 48, 1],
+  eventoProb: ['Probabilidad mensual de suceso', 0, 1, 0.01],
+  apoyoOposicion: ['Apoyo de partida en la oposición', 0, 100, 1],
+  fuerzaGobierno: ['Ventaja electoral del gobierno rival', 0.1, 3, 0.1],
+  apoyoLider: ['Apoyo a la dirección rival en el congreso', 0, 100, 1],
+  interno: ['Apoyo inicial entre los militantes en carrera', 0, 100, 1],
+};
+const reglasBase = c => ({ cp: 5, estabilidad: 55, ...DIFICULTADES[c.dificultad] });
 
 const MODOS_JUEGO = {
   carrera: { nombre: 'Carrera política', desc: 'Empiezas como diputado. Gana el partido, luego las elecciones y después gobierna.' },
@@ -101,10 +117,11 @@ const PAISES = {};
 const idHumano = h => (h === 0 ? 'aldora' : 'h' + h);
 
 const GRUPOS = {
-  obreros: { nombre: 'Obreros', peso: 0.35, icono: 'llave' },
+  obreros: { nombre: 'Obreros', peso: 0.33, icono: 'llave' },
   empresarios: { nombre: 'Empresarios', peso: 0.15, icono: 'maletin' },
   campesinos: { nombre: 'Campesinos', peso: 0.25, icono: 'trigo' },
-  jovenes: { nombre: 'Jóvenes', peso: 0.25, icono: 'birrete' },
+  jovenes: { nombre: 'Jóvenes', peso: 0.22, icono: 'birrete' },
+  militares: { nombre: 'Militares', peso: 0.05, icono: 'escudo' },
 };
 
 const ETIQUETAS = {
@@ -156,6 +173,10 @@ const ORDEN_MODELOS = Object.keys(MODELOS);
 const CP_CAMBIAR_MODELO = 2;
 const MESES_ENTRE_MODELOS = 6;
 
+const POSTURAS_TERRITORIALES = { nacional: 'Nacional', independentista: 'Independentista', soberanista: 'Soberanista' };
+const posturaTerritorial = p => Object.hasOwn(POSTURAS_TERRITORIALES, p.territorial) ? p.territorial
+  : p.independentista || p.doctrina === 'independentismo' ? 'independentista' : 'nacional';
+const etiquetaDoctrina = p => DOCTRINAS[p.doctrina].nombre + ' · ' + POSTURAS_TERRITORIALES[posturaTerritorial(p)];
 const FAMILIAS_DOCTRINA = {
   revolucionaria: 'Izquierda revolucionaria', izquierda: 'Izquierda', centro: 'Centro', derecha: 'Derecha', autoritaria: 'Nacionalismo autoritario',
 };
@@ -166,6 +187,18 @@ const FAMILIAS_DOCTRINA = {
 // defiende de partida (0 a 4, ver MODELOS). afinidad: qué leyes le gustan (−2 a +2).
 // grupos: tirón entre los votantes. rasgo: ventaja mientras gobierna (mods, grupos, estabilidad, relPartidos).
 const DOCTRINAS = {
+  independentismo: {
+    nombre: 'Independentismo', familia: 'centro', eje: 0, intervencion: 2,
+    desc: 'Defiende la soberanía política de su territorio y la creación de un Estado propio.',
+    afinidad: { libertad: 2, agrario: 1, autoridad: -1 }, grupos: { campesinos: 0.1 },
+    rasgo: { texto: 'Participación territorial: aumenta el apoyo rural.', grupos: { campesinos: 3 } },
+  },
+  federalismo: {
+    nombre: 'Federalismo', familia: 'centro', eje: -0.2, intervencion: 2,
+    desc: 'Propone repartir competencias entre un gobierno común y los territorios federados.',
+    afinidad: { libertad: 1, social: 1, autoridad: -1 }, grupos: { jovenes: 0.1 },
+    rasgo: { texto: 'Coordinación territorial: baja el coste administrativo.', mods: { admin: 0.95 } },
+  },
   leninismo: {
     nombre: 'Marxismo-leninismo', familia: 'revolucionaria', eje: -2, intervencion: 4,
     desc: 'Partido único de vanguardia y economía planificada por el Estado.',
@@ -515,6 +548,16 @@ const NUM_PARTIDOS = { 4: 'Pocos', 6: 'Normal', 8: 'Muchos', 10: 'Fragmentado' }
 const PARTIDOS = {};
 const ORDEN_HEMICICLO = [];
 const COLORES_PARTIDO = ['#c9902b', '#2a9d8f', '#7b4fa6', '#de6b35', '#c9478b'];
+const SIMBOLOS_HISTORICOS = {
+  rosaSocial: 'Socialdemocracia · Puño y rosa',
+  girasolVerde: 'Ecologismo · Girasol',
+  venusFeminista: 'Feminismo · Símbolo de Venus',
+  tresFlechas: 'Frente de Hierro · Tres flechas',
+  hozMartillo: 'Comunismo · Hoz y martillo',
+  fasces: 'Fascismo italiano · Fasces',
+  yugoFlechas: 'Falangismo · Yugo y cinco flechas',
+  anarquia: 'Anarquismo · A en un círculo',
+};
 const EMBLEMAS = ['sol', 'estrella', 'antorcha', 'balanza', 'faro', 'hoja', 'engranaje', 'torre', 'escudo', 'megafono', 'globo', 'bombilla',
   'gente', 'martillo', 'ancla', 'diana', 'charla', 'grafica', 'trigo', 'casa', 'maletin', 'moneda', 'candado', 'corona', 'birrete', 'espadas',
   'bandera', 'llave', 'pico', 'fabrica', 'parlamento', 'luna', 'urna', 'corazon', 'rayo', 'arbol', 'montana', 'ola', 'flechaArriba', 'cruz',
@@ -529,7 +572,7 @@ const COLORES_SEGUNDO = ['#ffffff', '#1b221e', '#f3d27a', '#b3261e', '#2f5d9a', 
 const MAX_LETRAS_EMBLEMA = 4;
 const ES_COLOR = /^#[0-9a-f]{6}$/i;
 const limpiarLetras = t => [...String(t || '').replace(/[^\p{L}\p{N}+·!?-]/gu, '')].slice(0, MAX_LETRAS_EMBLEMA).join('');
-const disenoPartido = c => ({ color: c.color, emblema: c.emblema, insignia: c.insignia, fondo: c.fondo, color2: c.color2, colorSimbolo: c.colorSimbolo, letras: c.letras });
+const disenoPartido = c => ({ color: c.color, emblema: c.emblema, insignia: c.insignia, fondo: c.fondo, color2: c.color2, colorSimbolo: c.colorSimbolo, letras: c.letras, capas: c.capas });
 
 // mant: mantenimiento mensual. meses: tiempo de obra. unico: solo uno por provincia.
 const EDIFICIOS = {
@@ -578,6 +621,7 @@ const LEYES = [
   { id: 'loteria', cat: 'economia', nombre: 'Lotería nacional', desc: 'Un sorteo cada semana que llena las arcas.', tags: [], coste: -25, grupos: { obreros: -2 } },
   { id: 'infraestructuras', cat: 'economia', nombre: 'Plan de infraestructuras', desc: 'Carreteras y trenes: construir sale más barato.', tags: [], coste: 30, mods: { construccion: 0.7 }, grupos: { obreros: 2, empresarios: 2, campesinos: 2, jovenes: 2 } },
 
+  { id: 'aprendices', cat: 'trabajo', nombre: 'Aprendizajes remunerados', desc: 'Las empresas pagan las prácticas y el Estado cubre parte del salario.', tags: ['social'], coste: 18, grupos: { jovenes: 7, obreros: 2, empresarios: -3 } },
   { id: 'salario', cat: 'trabajo', nombre: 'Salario mínimo', desc: 'Sueldo mínimo garantizado por ley.', tags: ['izquierda'], mods: { fabricas: 0.85 }, grupos: { obreros: 10, empresarios: -8 } },
   { id: 'laboral', cat: 'trabajo', nombre: 'Reforma laboral flexible', desc: 'Contratar y despedir es más fácil y barato.', tags: ['derecha', 'mercado'], mods: { fabricas: 1.25 }, grupos: { obreros: -10, empresarios: 8 } },
   { id: 'jornada', cat: 'trabajo', nombre: 'Jornada de 35 horas', desc: 'Menos horas de trabajo por el mismo sueldo.', tags: ['izquierda', 'social'], mods: { fabricas: 0.9 }, grupos: { obreros: 8, jovenes: 3, empresarios: -7 } },
@@ -587,6 +631,8 @@ const LEYES = [
   { id: 'pensiones', cat: 'trabajo', nombre: 'Pensiones dignas', desc: 'Sube la pensión mínima de jubilación.', tags: ['izquierda', 'social'], coste: 40, grupos: { obreros: 6, campesinos: 6 }, incompatible: ['jubilacion'] },
   { id: 'jubilacion', cat: 'trabajo', nombre: 'Retraso de la jubilación', desc: 'Se trabaja dos años más antes de cobrar la pensión.', tags: ['derecha'], coste: -30, grupos: { obreros: -8, campesinos: -5, empresarios: 4 }, incompatible: ['pensiones'] },
 
+  { id: 'bus_rural', cat: 'social', nombre: 'Autobús comarcal', desc: 'Una red pública conecta los pueblos con institutos y centros de salud.', tags: ['agrario', 'social'], coste: 22, grupos: { campesinos: 7, jovenes: 4 } },
+  { id: 'peaje', cat: 'economia', nombre: 'Peaje de mercancías', desc: 'El transporte por carretera paga por trayecto para financiar el mantenimiento de las vías.', tags: ['verde'], coste: -18, grupos: { campesinos: -5, empresarios: -6 } },
   { id: 'sanidad', cat: 'social', nombre: 'Sanidad pública', desc: 'Hospitales gratuitos para toda la población.', tags: ['izquierda', 'social'], coste: 45, grupos: { obreros: 8, campesinos: 6 }, estabilidad: 3, incompatible: ['sanidad_privada'] },
   { id: 'sanidad_privada', cat: 'social', nombre: 'Seguros médicos privados', desc: 'La sanidad se paga con un seguro; el Estado solo cubre lo básico.', tags: ['mercado', 'derecha'], coste: -20, grupos: { obreros: -7, campesinos: -4, empresarios: 5 }, incompatible: ['sanidad'] },
   { id: 'educacion', cat: 'social', nombre: 'Educación gratuita', desc: 'Escuelas y universidades sin matrícula.', tags: ['social'], coste: 35, grupos: { jovenes: 12, obreros: 3 } },
@@ -672,6 +718,12 @@ const CANDIDATOS = [
 // paisFijo: solo si ese país sigue existiendo. directo: no sale al azar, lo lanzan las reglas.
 // En los textos, {mipais} es el nombre de tu país.
 const EVENTOS = [
+  { id:'crisis_militar', icono:'escudo', titulo:'Intento de golpe de Estado', texto:'Una facción militar desconoce al gobierno. El Parlamento convoca una sesión de emergencia.',
+    opciones:[{ texto:'Solicitar respaldo parlamentario', efectos:{cp:-2, estabilidad:4, grupos:{militares:3}} },
+      { texto:'Ceder el gobierno', efectos:{caidaPolitica:'golpe'} }] },
+  { id:'revolucion_civica', icono:'gente', titulo:'Revolución cívica', texto:'Una movilización popular exige un cambio de gobierno y elecciones anticipadas.',
+    opciones:[{ texto:'Adelantar las elecciones', efectos:{anticipadas:true, estabilidad:3} },
+      { texto:'Abrir una transición y dimitir', efectos:{caidaPolitica:'revolucion'} }] },
   {
     id: 'huelga', icono: 'fabrica', titulo: 'Huelga en las fábricas', requiere: 'fabrica',
     texto: 'Los trabajadores paran la producción y piden mejores sueldos.',
@@ -909,6 +961,9 @@ const MAX_PROMESAS = 3;
 // Lo que puedes hacer cada mes mientras no gobiernas. Cada cosa, una vez al mes.
 // fase: 'lider' = solo cuando ya diriges el partido.
 const ACCIONES_CARRERA = [
+  { id: 'debate_alquiler', nombre: 'Defender un tope al alquiler', icono: 'casa', cp: 2, efectos: { imagen: { jovenes: 3, empresarios: -2 } }, desc: 'Ganas apoyo entre jóvenes y lo pierdes entre empresarios.' },
+  { id: 'feria_local', nombre: 'Apoyar la compra local', icono: 'trigo', cp: 1, fondos: 18, efectos: { imagen: { campesinos: 3, obreros: 1 } }, desc: 'Organiza una feria de cooperativas y talleres de la comarca.' },
+  { id: 'domingo_comercial', nombre: 'Defender la apertura en festivos', icono: 'maletin', cp: 1, efectos: { imagen: { empresarios: 2, obreros: -2 } }, desc: 'El comercio gana días de venta y las plantillas pierden descansos comunes.' },
   { id: 'pleno', nombre: 'Intervenir en el pleno', icono: 'megafono', cp: 1, efectos: { prestigio: 3 }, desc: 'Un buen discurso te da a conocer.' },
   { id: 'militantes', nombre: 'Reunirte con militantes', icono: 'gente', cp: 1, efectos: { interno: 3 }, desc: 'Las bases del partido quieren que se las escuche.' },
   { id: 'fondos', nombre: 'Recaudar fondos', icono: 'moneda', cp: 1, efectos: { fondos: 30 }, desc: 'Cenas, rifas y llamadas a simpatizantes.' },

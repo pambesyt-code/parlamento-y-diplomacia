@@ -147,13 +147,54 @@ function dentroPoligono(x, y, pol) {
 
 // Países de Europa para el selector del menú, de más a menos provincias.
 function paisesEuropa() {
-  return Object.keys(EUROPA.paises).map(id => ({ id, nombre: EUROPA.paises[id].nombre, bandera: EUROPA.paises[id].bandera, provincias: EUROPA.paises[id].provs.length }))
+  return Object.keys(EUROPA.paises).map(id => ({ id, nombre: EUROPA.paises[id].nombre, bandera: EUROPA.paises[id].bandera, provincias: id === 'es' ? ESPANA.length : EUROPA.paises[id].provs.length }))
     .sort((a, b) => b.provincias - a.provincias || a.nombre.localeCompare(b.nombre, 'es'));
+}
+
+// La cartografía conserva el mismo orden e identificadores de provincias que los guardados.
+function geometriaEuropa(provs) {
+  const atlas = CARTOGRAFIA_EUROPA;
+  const geo = { provs: {}, vecinos: {}, bordes: atlas.bordes, fondo: atlas.fondo, viewBox: atlas.vista };
+  provs.forEach((p, i) => {
+    const [d, cx, cy, area, mar] = atlas.provincias[i];
+    geo.provs[p.id] = { d, contorno: d, cx, cy, area, costera: !!mar };
+    geo.vecinos[p.id] = [];
+    p.x = cx / 22.5;
+    p.y = cy / 22.5;
+  });
+  for (const [a, b] of geo.bordes) {
+    const id = provs[a].id;
+    if (b < 0) continue;
+    geo.vecinos[id].push(provs[b].id);
+    geo.vecinos[provs[b].id].push(id);
+  }
+  return geo;
+}
+
+// Las líneas comunes cambian de categoría cuando una provincia cambia de dueño.
+function fronterasEuropa() {
+  const paises = {}, costa = [], fronteraPais = [], fronteraProv = [];
+  for (const p of PROVINCIAS) {
+    const g = GEO.provs[p.id];
+    const pais = paises[p.pais] ||= { contorno: '', cx: 0, cy: 0, area: 0 };
+    pais.cx += g.cx * g.area;
+    pais.cy += g.cy * g.area;
+    pais.area += g.area;
+  }
+  for (const p of Object.values(paises)) { p.cx /= p.area; p.cy /= p.area; }
+  for (const [a,b,d] of GEO.bordes) {
+    const pais = PROVINCIAS[a].pais, otro = b >= 0 ? PROVINCIAS[b].pais : null;
+    if (pais === otro) { fronteraProv.push(d); continue; }
+    paises[pais].contorno += d;
+    if (otro) paises[otro].contorno += d;
+    (b === -1 ? costa : fronteraPais).push(d);
+  }
+  Object.assign(GEO, { paises, costa: costa.join(''), fronteraPais: fronteraPais.join(''), fronteraProv: fronteraProv.join('') });
 }
 
 // Crea Europa y rellena NACIONES. elegido: el país que lleva el jugador.
 // libre: el mundo del multijugador, donde ningún país está reservado y cada jugador elige el suyo.
-function mundoEuropa(elegido, libre) {
+function mundoEuropa(elegido, libre, actual = true) {
   const E = EUROPA;
   if (libre) elegido = null;
   else if (!E.paises[elegido]) elegido = EUROPA_POR_DEFECTO;
@@ -161,10 +202,12 @@ function mundoEuropa(elegido, libre) {
   const rng = crearAzar([...(elegido || 'libre')].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 1957));
   const idDe = cod => (cod === elegido ? idHumano(0) : 'e' + cod);
   const provs = [];
-  for (const cod in E.paises) E.paises[cod].provs.forEach(([lon, lat, nombre], i) => {
-    provs.push({ id: 'p' + provs.length, x: lon * E.kx, y: -lat * E.ky, grupo: 0, radio: 1, nombre, pais: idDe(cod), capital: i === 0 });
+  const puntos = cod => actual && cod === 'es' ? ESPANA.map(([nombre, , x, y]) => [x, y, nombre]) : E.paises[cod].provs;
+  for (const cod in E.paises) puntos(cod).forEach(([lon, lat, nombre], i) => {
+    provs.push({ id: 'p' + provs.length, x: lon * E.kx, y: -lat * E.ky, grupo: 0, radio: 1, comunidad: actual && cod === 'es' ? ESPANA[i][1] : null, nombre, pais: idDe(cod), capital: i === 0 });
   });
-  const geo = calcularGeometria(provs, (x, y) => E.tierras.some(pol => dentroPoligono(x / E.kx, -y / E.ky, pol)));
+  const geo = actual ? geometriaEuropa(provs) : calcularGeometria(provs,
+    (x, y) => E.tierras.some(pol => dentroPoligono(x / E.kx, -y / E.ky, pol)));
   const porId = Object.fromEntries(provs.map(p => [p.id, p]));
 
   for (const k in NACIONES) delete NACIONES[k];

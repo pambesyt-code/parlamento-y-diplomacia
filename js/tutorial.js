@@ -440,7 +440,7 @@ function iniciarTutorial() {
   const c = ui.cfg;
   estado = nuevaPartida({
     ...c, principios: [...c.principios], lider: c.lider.trim() || CONFIG_BASE.lider, partido: c.partido.trim() || CONFIG_BASE.partido,
-    pais: c.pais.trim() || CONFIG_BASE.pais, modo: 'gobierno', dificultad: 'facil', tamano: 'pequeno', nPartidos: 4, legislatura: 24, semilla: 7,
+    pais: c.pais.trim() || CONFIG_BASE.pais, modo: 'gobierno', dificultad: 'facil', reglas: null, tamano: 'pequeno', nPartidos: 4, legislatura: 24, semilla: 7,
   });
   prepararPactosTutorial(estado);
   entrarJuego();
@@ -484,7 +484,7 @@ function iniciarTutorialCompleto() {
 }
 
 // La partida del tutorial completo: carrera en fácil, con el congreso a la vuelta de la esquina.
-function configTutorialCompleto(c) { return { ...c, modo: 'carrera', dificultad: 'facil' }; }
+function configTutorialCompleto(c) { return { ...c, reglas: null, modo: 'carrera', dificultad: 'facil' }; }
 function prepararPartidaTutorial(s) {
   const c = s.carrera;
   Object.assign(c, { congresoMes: 4, interno: 40, apoyoLider: 46, fondos: 90 });

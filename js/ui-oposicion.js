@@ -21,7 +21,7 @@ const miPartido = () => (esOposicion() ? miOpositor().partido : ID_JUGADOR);
 const plenoPendiente = () => (estado && estado.pleno && !estado.fin && estado.pleno.pendientes.includes(miPartido()) ? estado.pleno : null);
 const nombreDoctrina = (s, pid) => {
   const perfil = perfilPropio(s, pid) || PARTIDOS[pid], D = doctrinaDePerfil(perfil);
-  return D ? D.nombre : '';
+  return D ? etiquetaDoctrina(perfil) : '';
 };
 const TEXTO_VOTO = { si: 'A favor', no: 'En contra', abs: 'Abstención' };
 

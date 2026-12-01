@@ -12,7 +12,7 @@ const olvidoPrestigio = s => Math.ceil(s.carrera.prestigio * 0.08);
 // Quien ha fundado su partido no tiene que ganarse a nadie dentro de él.
 const accionesCarrera = s => ACCIONES_CARRERA.filter(a => (!a.fase || a.fase === s.carrera.cargo) && !(esProvincial(s) && a.efectos.interno));
 // El modelo económico que aplica un partido de la IA cuando gobierna: el que defiende.
-const modeloDePartido = pid => ORDEN_MODELOS[(CATALOGO_PARTIDOS[pid] || { intervencion: 2 }).intervencion];
+const modeloDePartido = pid => ORDEN_MODELOS[(PARTIDOS[pid] || CATALOGO_PARTIDOS[pid] || { intervencion: 2 }).intervencion];
 
 // ---------- Partido provincial ----------
 // En el modo provincial fundas un partido en una sola provincia y sin escaños. Solo recoge votos
@@ -462,6 +462,13 @@ function mesCarreraAntes(s) {
     else if (enc > s.escanos[ID_JUGADOR] + 10) c.interno = limitar(c.interno + 1);
   }
   s.mes++;
+  if (s.obras.some(o=>o.regional)) {
+    const otras=s.obras.filter(o=>!o.regional);
+    s.obras=s.obras.filter(o=>o.regional);
+    avanzarObras(s);
+    s.obras.push(...otras);
+  }
+  renovarAutonomias(s);
 }
 
 function mesCarreraDespues(s) {

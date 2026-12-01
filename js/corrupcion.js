@@ -64,6 +64,8 @@ function juzgarDirectivaElecciones(s, escanos) {
 // ---------- Caer del poder ----------
 
 const MOTIVOS_CAIDA = {
+  golpe: ['Golpe de Estado', 'La crisis militar provoca la caída del gobierno.'],
+  revolucion: ['Revolución cívica', 'La movilización popular abre una transición de gobierno.'],
   elecciones: ['Pierdes el gobierno', 'Otro partido ha ganado las elecciones.'],
   revuelta: ['El gobierno cae', 'La inestabilidad desborda las calles y tienes que dimitir.'],
   bancarrota: ['Bancarrota', 'La deuda es impagable y tu gobierno dimite.'],

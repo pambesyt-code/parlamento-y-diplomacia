@@ -21,6 +21,16 @@ function rutaEstrella(cx, cy, rExt, rInt) {
 }
 
 const ICONOS = {
+  ninguno: '',
+  rosaSocial: '<image href="img/rosa-socialdemocrata.png" width="24" height="24" preserveAspectRatio="xMidYMid meet"/>',
+  girasolVerde: '<circle cx="12" cy="12" r="4"/>' + Array.from({length:12}, (_,i) => `<path transform="rotate(${i*30} 12 12)" d="M10.8 6.8Q10 4 12 1q2 3 1.2 5.8z"/>`).join(''),
+  venusFeminista: '<circle cx="12" cy="8" r="6"/><path d="M12 14v8m-4-4h8"/>',
+  tresFlechas: '<path d="M10 2 2 10m0-4v4h4M16 5 4 17m0-5v5h5M22 9 9 22m0-5v5h5"/>',
+  pazNuclear: '<circle cx="12" cy="12" r="10"/><path d="M12 2v20m0-10-7 7m7-7 7 7"/>',
+  hozMartillo: '<path fill="currentColor" stroke="none" d="m4 8 4-4 4 2-3 3 10 10-2 2L7 11l-1 1zM13 2c7 5 8 12 3 16-3 3-6 3-9 2l-3 3-2-2 4-4c4 2 8 1 10-2 3-4 1-9-3-13z"/>',
+  fasces: '<path d="M7 4v17m3-18v18m3-17v17M5 7h10M5 16h10M5 19h10"/><path fill="currentColor" d="M14 5q3 1 5-2 3 5 0 9-2-3-5-3z"/>',
+  yugoFlechas: '<g stroke-width="1.25"><path d="m5 21 14-18m-3 1 3-1v3M8 21l8-18-2 2m2-2 1 3M12 21V2l-2 3m2-3 2 3M16 21 8 3 7 6m1-3 2 2M19 21 5 3v3m0-3 3 1"/></g><path d="M2 12q3 6 7 1l3-2 3 2q4 5 7-1"/>',
+  anarquia: '<circle cx="12" cy="12" r="9"/><path d="m6 21 6-18 6 17M5 14l15-2"/>',
   // Cifras de la cabecera
   calendario: '<rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8 3.5v4M16 3.5v4"/>',
   moneda: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v10M14.6 9.4h-3.7a1.6 1.6 0 0 0 0 3.2h2.2a1.6 1.6 0 0 1 0 3.2H9.3"/>',
@@ -149,9 +159,27 @@ function logoPartido(info, cls = '') {
   const fondo = (FONDOS_CSS[info.fondo] || FONDOS_CSS.liso)(c1, c2);
   const forma = FORMAS_INSIGNIA[info.insignia] ? info.insignia : 'circulo';
   const letras = limpiarLetras(info.letras);
-  const dentro = letras
+  const capas = Array.isArray(info.capas) && info.capas.slice(0,12);
+  const numero = (n, defecto, max) => Number.isFinite(+n) ? Math.max(0, Math.min(max,+n)) : defecto;
+  const composicion = capas && capas.map((c,i) => {
+    if (!c) return '';
+    const x = numero(c.x,50,100), y = numero(c.y,50,100), tam = numero(c.tam,40,100);
+    const texto = String(c.texto || '').slice(0,100).replace(/[&<>]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[ch]));
+    const color = ES_COLOR.test(c.color) ? c.color : '';
+    const esImagen = c.tipo === 'imagen';
+    const imagen = esImagen ? (/^data:image\/webp;base64,[A-Za-z0-9+/=]+$/.test(c.src) ? c.src : '') : c.simbolo === 'rosaSocial' ? 'img/rosa-socialdemocrata.png' : '';
+    const transform = `rotate(${numero(c.rotacion,0,360)} ${x} ${y})`;
+    const pieza = imagen ? `<image x="${x-tam/2}" y="${y-tam/2}" width="${tam}" height="${tam}" href="${imagen}"/>` : c.tipo === 'texto' ? `<text data-pieza="${i}" x="${x}" y="${y}" font-size="${tam}" text-anchor="middle" dominant-baseline="central" fill="currentColor" stroke="none">${texto}</text>`
+      : `<svg data-pieza="${i}" x="${x-tam/2}" y="${y-tam/2}" width="${tam}" height="${tam}" viewBox="0 0 24 24">${Object.hasOwn(ICONOS,c.simbolo) ? ICONOS[c.simbolo] : ''}</svg>`;
+    if (imagen && color) {
+      const mascara = `url(&quot;${imagen}&quot;) center / contain no-repeat`;
+      return `<g data-pieza="${i}" transform="${transform}"><rect x="${x-tam/2}" y="${y-tam/2}" width="${tam}" height="${tam}" fill="${color}" stroke="none" style="mask:${mascara}"/></g>`;
+    }
+    return `<g data-pieza="${i}" transform="${transform}" color="${color || tinta}">${pieza}</g>`;
+  }).join('');
+  const dentro = composicion ? `<svg class="ico composicion" viewBox="0 0 100 100" aria-hidden="true" translate="no">${composicion}</svg>` : letras
     ? `<svg class="ico letras" viewBox="0 0 24 24" aria-hidden="true" translate="no"><text x="12" y="12.500" text-anchor="middle" dominant-baseline="central" font-size="${[0, 19, 14, 10, 7.8][letras.length]}">${letras}</text></svg>`
-    : ico(info.emblema);
+    : info.emblema === 'ninguno' ? '' : ico(info.emblema);
   return `<span class="logo f-${forma} ${cls}" style="background:${fondo};color:${tinta}">${dentro}</span>`;
 }
 

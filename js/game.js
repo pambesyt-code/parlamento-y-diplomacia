@@ -17,7 +17,7 @@ const provinciasLibres = s => provinciasJugador().filter(p => !s.ocupadas[p.id])
 const poblacionTotal = s => provinciasLibres(s).reduce((a, p) => a + p.pob, 0);
 const paisesVivos = s => Object.keys(s.paises).filter(pid => !s.mundo.eliminados[pid]);
 const solaresDe = p => p.solares || (p.capital ? 5 : 4);
-const dificultad = s => DIFICULTADES[s.config.dificultad];
+const dificultad = s => s.config.reglas || DIFICULTADES[s.config.dificultad];
 
 // Naciones con jugador de esta partida, por país. En solitario solo está la tuya;
 // en multijugador, el anfitrión tiene todas y cada invitado solo la suya.
@@ -36,8 +36,40 @@ const CONFIG_BASE = {
   // El diseño de la insignia de un partido propio (ver disenoPartido en data.js).
   insignia: 'circulo', fondo: 'liso', color2: '#ffffff', colorSimbolo: '#ffffff', letras: '',
   // paisEuropa: el país que llevas si el mapa es el secreto de Europa (semilla 'EUROPA').
-  paisEuropa: 'es',
+  paisEuropa: 'es', mapaProvincial: true,
 };
+
+function leyInicialDisponible(id, elegidas) {
+  return Object.hasOwn(LEY_POR_ID, id) && !elegidas.includes(id) &&
+    !elegidas.some(otra => INCOMPATIBLES[id].includes(otra));
+}
+
+// Cada escenario conserva solo los cambios respecto al catálogo común.
+function partidoEscenario(c, id) {
+  const original = CATALOGO_PARTIDOS[id], cambio = c?.reglas && c.ediciones?.[id];
+  if (!original || !cambio) return original;
+  const p = { ...original };
+  const nombre = String(cambio.nombre || '').replace(/[^\p{L}\p{M}\p{N} .,’()–-]/gu, '').trim().slice(0, 40);
+  if (nombre && nombre !== original.nombre) Object.assign(p, { nombre, siglas: siglasDe(nombre) });
+  p.territorial = posturaTerritorial(cambio);
+  if (Array.isArray(cambio.capas)) p.capas = cambio.capas;
+  if (Object.hasOwn(ICONOS, cambio.emblema)) p.emblema = cambio.emblema;
+  if (ES_COLOR.test(cambio.color)) p.color = cambio.color;
+  if (Object.hasOwn(DOCTRINAS, cambio.doctrina) && cambio.doctrina !== original.doctrina) {
+    const D = DOCTRINAS[cambio.doctrina];
+    Object.assign(p, { doctrina: cambio.doctrina, intervencion: D.intervencion, social: D.social, forma: D.forma, eje: D.eje, lema: D.desc });
+    p.afinidad = afinidadPerfil(p);
+    const talla = original.talla || (id === 'uc' ? 20 : mediaBase(original.base));
+    p.base = Object.fromEntries(Object.keys(GRUPOS).map(g => [g, Math.max(1, Math.round(talla * (1 + (D.grupos[g] || 0) * 1.6)))]));
+  }
+  return p;
+}
+
+function listaEscenario(c) {
+  const propio = huecoDe(c);
+  const elegidos = [...new Set([propio, ...(c.listaPartidos || [])])].filter(id => Object.hasOwn(CATALOGO_PARTIDOS, id)).slice(0, c.nPartidos);
+  return elegirPartidos(c.nPartidos, elegidos);
+}
 
 // Completa una configuración. Si te unes a un partido que ya existe, llevas su nombre, color y emblema.
 function completarConfig(config) {
@@ -47,6 +79,19 @@ function completarConfig(config) {
   if (!FONDOS_INSIGNIA[cfg.fondo]) cfg.fondo = 'liso';
   if (!ES_COLOR.test(cfg.color2)) cfg.color2 = '#ffffff';
   if (!ES_COLOR.test(cfg.colorSimbolo)) cfg.colorSimbolo = '#ffffff';
+  if (cfg.reglas) {
+    const base = reglasBase(cfg);
+    cfg.reglas = Object.fromEntries(Object.entries(REGLAS_PARTIDA).map(([k, [, min, max, paso]]) => {
+      const n = Number.isFinite(cfg.reglas[k]) ? cfg.reglas[k] : base[k];
+      return [k, +limitar(Math.round(n / paso) * paso, min, max).toFixed(2)];
+    }));
+  }
+  cfg.leyesIniciales = [];
+  if (cfg.reglas && Array.isArray(config.leyesIniciales)) {
+    for (const id of config.leyesIniciales) {
+      if (leyInicialDisponible(id, cfg.leyesIniciales)) cfg.leyesIniciales.push(id);
+    }
+  }
   cfg.letras = limpiarLetras(cfg.letras);
   if (typeof esEuropa === 'function' && esEuropa(cfg.semilla)) cfg.semilla = 'EUROPA';
   if (!FORMAS_ESTADO[cfg.estado]) cfg.estado = 'monarquia';
@@ -61,11 +106,13 @@ function completarConfig(config) {
     cfg.principios = cfg.principios.filter(t => PRINCIPIOS[t]).slice(0, MAX_PRINCIPIOS);
   } else {
     if (!CATALOGO_PARTIDOS[cfg.partidoId]) cfg.partidoId = 'fo';
-    const P = CATALOGO_PARTIDOS[cfg.partidoId];
-    Object.assign(cfg, { partido: P.nombre, color: P.color, emblema: P.emblema, insignia: 'circulo', fondo: 'liso', colorSimbolo: '#ffffff', letras: '',
-      principios: [], doctrina: P.doctrina, intervencion: P.intervencion,
+    const P = partidoEscenario(cfg, cfg.partidoId);
+    Object.assign(cfg, { partido: P.nombre, color: P.color, emblema: P.emblema, capas: P.capas, insignia: 'circulo', fondo: 'liso', colorSimbolo: '#ffffff', letras: '',
+      territorial: posturaTerritorial(P), principios: [], doctrina: P.doctrina, intervencion: P.intervencion,
       social: nivelSocial(P), forma: posturaForma(P) });
   }
+  if (cfg.reglas && Array.isArray(cfg.listaPartidos)) cfg.listaPartidos = listaEscenario(cfg);
+  else { delete cfg.listaPartidos; delete cfg.ediciones; }
   return cfg;
 }
 
@@ -153,14 +200,17 @@ for (const id in CATALOGO_PARTIDOS) {
     for (const g in GRUPOS) P.base[g] = Math.max(1, Math.round(P.talla * (1 + (D.grupos[g] || 0) * 1.6)));
   }
 }
+for (const partido of Object.values(CATALOGO_PARTIDOS)) {
+  partido.base.militares = Math.max(4, Math.round((partido.talla || 20) * (1 + 0.15 * (partido.afinidad.orden || 0))));
+}
 const PLANTILLA_JUGADOR = {
   nombre: 'Partido', siglas: 'P', color: '#888888', emblema: 'estrella', lema: '', eje: 0,
-  afinidad: {}, base: { obreros: 20, empresarios: 20, campesinos: 20, jovenes: 20 },
+  afinidad: {}, base: { obreros: 20, empresarios: 20, campesinos: 20, jovenes: 20, militares: 20 },
 };
 
 // Lo que pesa de salida un partido de la máquina en cada grupo. El de centro, cuando no lo lleva
 // ningún jugador, es un partido mediano más.
-const baseIA = (pid, g) => (pid === 'uc' ? 20 : (PARTIDOS[pid] || CATALOGO_PARTIDOS[pid]).base[g]);
+const baseIA = (pid, g) => (pid === 'uc' && PARTIDOS.uc.doctrina === CATALOGO_PARTIDOS.uc.doctrina ? 20 : (PARTIDOS[pid] || CATALOGO_PARTIDOS[pid]).base[g]);
 
 // Elige los partidos de un parlamento: los que hayan escogido sus jugadores y, hasta llegar a n,
 // otros del catálogo al azar. Cada partida sale un parlamento distinto, pero siempre hay alguien de
@@ -219,7 +269,7 @@ function activarPartidos(s) {
   const ids = (s && s.partidos) || PARTIDOS_FIJOS;
   for (const k in PARTIDOS) delete PARTIDOS[k];
   for (const id of ids) {
-    PARTIDOS[id] = { ...(CATALOGO_PARTIDOS[id] || PLANTILLA_JUGADOR) };
+    PARTIDOS[id] = { ...(partidoEscenario(s?.config, id) || PLANTILLA_JUGADOR) };
     const o = s && s.oposicion && s.oposicion.find(x => x.partido === id);
     // Los partidos propios de los jugadores se sientan según sus ideas.
     if (s && id === huecoDe(s.config) && s.config.propio) PARTIDOS[id].eje = ejePerfil(s.config);
@@ -257,7 +307,7 @@ function registrarHumano(pid, cfg) {
 
 // Genera el mundo de una partida con sus naciones de jugador. duenos: provincias que han cambiado de manos.
 function prepararMundo(cfg, humanos = 1, duenos = {}) {
-  generarMundo(cfg.semilla, cfg.tamano, humanos, cfg.paisEuropa);
+  generarMundo(cfg.semilla, cfg.tamano, humanos, cfg.paisEuropa, cfg.mapaProvincial !== false);
   for (const id in duenos) if (PROV_POR_ID[id]) PROV_POR_ID[id].pais = duenos[id];
   recalcularFronteras();
 }
@@ -295,15 +345,16 @@ const edificiosVacios = p => Object.fromEntries(Object.keys(EDIFICIOS).map(k => 
 
 // Crea la nación de un jugador sobre un mundo ya generado. comun: lo compartido por toda la partida.
 function crearNacion(cfg, pid, comun, partidos) {
+  const reglas = cfg.reglas || reglasBase(cfg);
   // modo: 'carrera' mientras no gobiernas, 'gobierno' después. gobiernoIA: partido rival que gobierna, si lo hay.
   const s = {
     v: VERSION_GUARDADO, nacion: pid, config: cfg, modo: 'gobierno', gobiernoIA: null, carrera: null, mesGobierno: 0,
-    mes: 0, dinero: DIFICULTADES[cfg.dificultad].dinero, cp: 5, estabilidad: 55,
-    grupos: {}, edificios: {}, obras: [], leyes: {}, escanos: {}, relPartidos: {}, paises: {}, ministros: {},
+    mes: 0, dinero: reglas.dinero, cp: reglas.cp, estabilidad: reglas.estabilidad,
+    grupos: {}, edificios: {}, obras: [], leyes: Object.fromEntries(cfg.leyesIniciales.map(id => [id, true])), escanos: {}, relPartidos: {}, paises: {}, ministros: {},
     prestamos: [], promesas: [], objetivos: {}, historial: [],
     tropas: TROPAS_INICIALES, guerras: {}, batallas: [], anexiones: [], mapaVersion: 0,
     impuestos: 'normales', tributos: [], propuestas: [], oposicion: [], tokenGobierno: null, lideres: lideresAlAzar(cfg.lider),
-    partidos: partidos || elegirPartidos(cfg.nPartidos, [huecoDe(cfg)]), sospecha: 0, corrupcion: {}, directiva: null, caida: null,
+    partidos: partidos || cfg.listaPartidos || elegirPartidos(cfg.nPartidos, [huecoDe(cfg)]), sospecha: 0, corrupcion: {}, directiva: null, caida: null,
     // modelo: cuánto interviene el Estado en la economía (ver MODELOS). Se empieza con el que defiende tu partido.
     modelo: ORDEN_MODELOS[nivelIntervencion(perfilDeGobierno(cfg))], modeloMes: -99, pleno: null, sucesos: [],
     // pactos: socios de gobierno (ver js/pactos.js). fuerzas: lo fuerte que es cada partido en esta partida.
@@ -317,8 +368,16 @@ function crearNacion(cfg, pid, comun, partidos) {
     proximaEleccion: cfg.legislatura, inicioLegislatura: 0, legislatura: 1,
   };
   ESTADOS[pid] = s;
-  usarNacion(s);
   for (const id of s.partidos) s.fuerzas[id] = +(0.65 + Math.random() * 0.8).toFixed(2);
+  for (const id of s.partidos) {
+    const nombre = cfg.ediciones?.[id]?.representante;
+    if (nombre) s.lideres[id] = nombre;
+  }
+  usarNacion(s);
+  if (cfg.mapaProvincial) {
+    s.comunidades = constituirComunidades(s);
+    s.proximasAutonomicas = 12;
+  }
   s.candidatos = generarCandidatos(s);
   comun.mundo.ejercitos[pid] = s.tropas;
   for (const g in GRUPOS) s.grupos[g] = 50;
@@ -336,13 +395,24 @@ function crearNacion(cfg, pid, comun, partidos) {
   }
   for (const id in CARTERAS) s.ministros[id] = null;
   s.escanos = estimarVotos(s, false);
-  if (cfg.modo === 'carrera' || cfg.modo === 'provincial') iniciarCarrera(s);
+  const manual = escanosEscenario(s);
+  if (cfg.modo === 'carrera' || cfg.modo === 'provincial') {
+    iniciarCarrera(s);
+    if (manual) {
+      s.escanos = manual;
+      const bloque = bloqueRival(s,manual);
+      s.gobiernoIA = bloque.lider; s.sociosIA = bloque.socios;
+      s.modelo = modeloDePartido(bloque.lider);
+      s.historial = [puntoHistorial(s)];
+    }
+  }
   else {
     // Quien empieza gobernando es el partido con más escaños: se rebaja a los que le pasen.
-    for (let i = 0; i < 25 && !ganaJugador(s.escanos); i++) {
+    for (let i = 0; !manual && i < 25 && !ganaJugador(s.escanos); i++) {
       for (const id of s.partidos) if (s.escanos[id] > s.escanos[ID_JUGADOR]) s.fuerzas[id] = +(s.fuerzas[id] * 0.9).toFixed(2);
       s.escanos = estimarVotos(s, false);
     }
+    if (manual) s.escanos = manual;
     formarGobiernoInicial(s);
     s.historial.push(puntoHistorial(s));
     noticia(s, `${cfg.lider} toma posesión como jefe de gobierno de ${cfg.pais}.`);
@@ -379,6 +449,7 @@ function nuevaPartida(config) {
 // Vuelve a montar una partida de un jugador guardada.
 function activarPartida(s) {
   for (const k in ESTADOS) delete ESTADOS[k];
+  s.config.mapaProvincial ??= false;
   prepararMundo(s.config, 1, s.duenos);
   registrarHumano(s.nacion, s.config);
   ESTADOS[s.nacion] = s;
@@ -392,15 +463,28 @@ function puntoHistorial(s) {
   return { d: c ? c.fondos : s.dinero, p: popularidad(s), e: c ? c.prestigio : s.estabilidad, v: estimarVotos(s, false)[ID_JUGADOR] };
 }
 
-function guardar(s) { try { localStorage.setItem(GUARDADO, JSON.stringify(s)); } catch (e) { /* sin almacenamiento */ } }
-function cargar() {
+const RANURAS_GUARDADO = ['1', '2', '3'];
+const claveGuardado = ranura => ranura ? GUARDADO + '-ranura-' + ranura : GUARDADO;
+function guardar(s, ranura) {
   try {
-    const s = JSON.parse(localStorage.getItem(GUARDADO));
+    localStorage.setItem(claveGuardado(ranura), JSON.stringify(s));
+    return true;
+  } catch { return false; }
+}
+function cargar(ranura) {
+  try {
+    const s = JSON.parse(localStorage.getItem(claveGuardado(ranura)));
     return s && (s.v === VERSION_GUARDADO || s.v === 6) ? migrarNacion(s) : null;
   } catch (e) { return null; }
 }
 // Pone al día una nación guardada con la versión anterior del juego.
 function migrarNacion(s) {
+  s.grupos.militares ??= 50;
+  if (s.carrera?.imagen) s.carrera.imagen.militares ??= 0;
+  for (const o of s.oposicion || []) if (o.imagen) o.imagen.militares ??= 0;
+  for (const [zona,v] of Object.entries(s.asambleas || {})) {
+    if (Object.values(v).reduce((a,b)=>a+b,0)!==110) s.asambleas[zona]=cocientes(v,110);
+  }
   if (s.modelo === undefined) s.modelo = 'mixta';
   if (s.modeloMes === undefined) s.modeloMes = -99;
   if (s.pleno === undefined) s.pleno = null;
@@ -459,15 +543,17 @@ function perfilPropio(s, pid) {
 // Qué tipos de ley le gustan a un partido. Los creados por jugadores, según su ideario.
 function afinidadDe(s, pid) {
   const perfil = perfilPropio(s, pid);
-  return perfil ? afinidadPerfil(perfil) : PARTIDOS[pid].afinidad;
+  const a = perfil ? afinidadPerfil(perfil) : PARTIDOS[pid].afinidad;
+  const postura = posturaTerritorial(perfil || PARTIDOS[pid]);
+  return postura === 'nacional' ? a : { ...a, soberania: postura === 'independentista' ? 2 : 1 };
 }
 
 // Quien define al partido de un jugador: él mismo si lo creó, o el partido del catálogo al que se unió.
-const perfilDeGobierno = cfg => (cfg.propio ? cfg : CATALOGO_PARTIDOS[cfg.partidoId] || {});
+const perfilDeGobierno = cfg => (cfg.propio ? cfg : partidoEscenario(cfg, cfg.partidoId) || {});
 // La doctrina del partido que gobierna y la ventaja que le da mientras está en el poder.
 const doctrinaGobierno = s => doctrinaDePerfil(perfilDeGobierno(s.config));
 const rasgoGobierno = s => { const D = doctrinaGobierno(s); return s.modo === 'gobierno' && D ? D.rasgo : null; };
-const ideologiaLey = (afinidad, ley, derogar) => ley.tags.reduce((a, t) => a + (afinidad[t] || 0), 0) * (derogar ? -1 : 1);
+const ideologiaLey = (afinidad, ley, derogar) => (ley.tags.reduce((a, t) => a + (afinidad[t] || 0), 0) + (afinidad.soberania || 0) * (ley.id === 'descentralizacion' ? 1 : ley.id === 'centralismo' ? -1 : 0)) * (derogar ? -1 : 1);
 // Lo que tu partido piensa de una ley: positivo si encaja con sus ideas, negativo si las contradice.
 const opinionPartido = (s, leyId, derogar) => ideologiaLey(afinidadDe(s, ID_JUGADOR), LEY_POR_ID[leyId], derogar);
 
@@ -778,13 +864,13 @@ function requisitoTerreno(provId, tipo) {
   return null;
 }
 
-function puedeConstruir(s, provId, tipo) {
+function puedeConstruir(s, provId, tipo, presupuesto = s.dinero) {
   const p = PROV_POR_ID[provId], e = EDIFICIOS[tipo], terreno = requisitoTerreno(provId, tipo);
   if (s.ocupadas[provId]) return { ok: false, motivo: 'Provincia ocupada por el enemigo' };
   if (terreno) return { ok: false, motivo: terreno };
   if (e.unico && (s.edificios[provId][tipo] || obrasEn(s, provId).some(o => o.tipo === tipo))) return { ok: false, motivo: 'Solo cabe uno por provincia' };
   if (solaresOcupados(s, provId) >= solaresDe(p)) return { ok: false, motivo: 'No quedan solares libres' };
-  if (s.dinero < costeEdificio(s, tipo)) return { ok: false, motivo: 'No hay dinero suficiente' };
+  if (presupuesto < costeEdificio(s, tipo)) return { ok: false, motivo: 'No hay dinero suficiente' };
   return { ok: true };
 }
 
@@ -836,6 +922,8 @@ function objetivoGrupo(s, g) {
   add(FORMAS_ESTADO[formaEstado(s)].nombre, (FORMAS_ESTADO[formaEstado(s)].grupos || {})[g] || 0);
   if (rasgo && rasgo.grupos) add(`Doctrina: ${doctrinaGobierno(s).nombre.toLowerCase()}`, rasgo.grupos[g] || 0);
   add('Desgaste de gobernar', -Math.min(10, Math.floor((s.mes - s.inicioLegislatura) / dif.desgaste)));
+  if (g === 'militares' && s.leyes.rearme) add('Inversión en defensa', 8);
+  if (g === 'militares' && s.dinero < 0) add('Incertidumbre en las nóminas', -4);
   add('Cansancio de guerra', -cansancioGuerra(s));
   add('Provincias ocupadas por el enemigo', -3 * provinciasJugador().filter(p => s.ocupadas[p.id]).length);
   if (calcularEconomia(s).faltaComida) add('Escasez de alimentos', -6);
@@ -1156,15 +1244,21 @@ function repartoPorGrupo(s, conAzar, alcanceFijo) {
 }
 
 // Voto por partido en una provincia según los grupos que viven en ella.
-function votoProvincia(s, provId) {
+function votoProvincia(s, provId, azar = false) {
   const local = esProvincial(s) ? FACTOR_SEDE[s.carrera.sedes[provId] || 0] : undefined;
-  const reparto = repartoPorGrupo(s, false, local), mix = PROV_POR_ID[provId].mix, v = {};
+  const reparto = repartoPorGrupo(s, azar, local), mix = PROV_POR_ID[provId].mix, v = {};
   for (const pid in PARTIDOS) v[pid] = Object.keys(GRUPOS).reduce((a, g, i) => a + mix[i] * reparto[g][pid], 0);
+  if (s.comunidades) {
+    const zona = s.comunidades[provId], candidatos = s.partidos.filter(pid => candidatura(s,pid,zona));
+    const suma = candidatos.reduce((n,pid) => n+v[pid],0);
+    for (const pid of s.partidos) v[pid] = candidatos.includes(pid) ? (suma ? v[pid]/suma : 1/candidatos.length) : 0;
+  }
   return v;
 }
 const masVotado = votos => Object.keys(votos).reduce((a, b) => (votos[b] > votos[a] ? b : a), ID_JUGADOR);
 
 function estimarVotos(s, conAzar) {
+  if (s.comunidades) return eleccionesTerritoriales(s,conAzar);
   const votos = {}, reparto = repartoPorGrupo(s, conAzar);
   for (const pid in PARTIDOS) votos[pid] = 0;
   for (const g in GRUPOS) for (const pid in PARTIDOS) votos[pid] += GRUPOS[g].peso * reparto[g][pid] * ESCANOS;
@@ -1381,12 +1475,13 @@ function aplicarEfectos(s, ef, ev = {}) {
 }
 
 function elegirEvento(s) {
-  if (s.mes < 2 || Math.random() > dificultad(s).eventoProb) return null;
+  if (s.mes < 2 || Math.random() >= dificultad(s).eventoProb) return null;
   const t = contarEdificios(s);
   const carteras = Object.keys(s.ministros).filter(c => s.ministros[c]);
   const enPaz = paisesVivos(s).filter(pid => !s.guerras[pid] && !esHumano(pid));
   const lista = s.modo === 'carrera' ? EVENTOS_CARRERA.filter(e => !e.fase || e.fase === s.carrera.cargo) : EVENTOS;
-  const candidatos = lista.filter(e => !e.directo && !s.recientes.includes(e.id)
+  const candidatos = lista.filter(e => (e.id !== 'crisis_militar' || (s.estabilidad < 45 && s.grupos.militares < 45))
+    && (e.id !== 'revolucion_civica' || (s.estabilidad < 45 && popularidad(s) < 45)) && !e.directo && !s.recientes.includes(e.id)
     && (!e.requiere || t[e.requiere] > 0) && (!e.ministro || carteras.length)
     && (!e.pais || enPaz.length) && (!e.dosPaises || enPaz.length >= 2) && (!e.maritimo || enPaz.some(pid => PAISES[pid].isla)));
   if (!candidatos.length) return null;
@@ -1426,6 +1521,8 @@ function resolverEvento(s, i) {
   s.evento = null;
   noticia(s, `${titulo}: decides ${decision.charAt(0).toLowerCase()}${decision.slice(1)}.`);
   aplicarEfectos(s, op.efectos, ev);
+  if (op.efectos.anticipadas) s.proximaEleccion = Math.min(s.proximaEleccion,s.mes+3);
+  if (op.efectos.caidaPolitica) { caerDelGobierno(s,op.efectos.caidaPolitica); return; }
   revisarAcuerdos(s);
   comprobarFin(s);
 }
@@ -1613,6 +1710,7 @@ function mesNacionAntes(s) {
     if (!s.guerras[pid] && p.relacion !== p.base) p.relacion += p.relacion < p.base ? 1 : -1;
   }
   s.mes++;
+  renovarAutonomias(s);
 }
 
 function mesNacionDespues(s) {

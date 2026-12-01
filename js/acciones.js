@@ -5,6 +5,7 @@
 
 const REGLAS = {
   // Provincias y economía
+  region: (s,d) => decisionRegional(s,d),
   construir: (s, d) => construir(s, d.prov, d.tipo),
   demoler: (s, d) => demoler(s, d.prov, d.tipo),
   prestamo: s => pedirPrestamo(s),

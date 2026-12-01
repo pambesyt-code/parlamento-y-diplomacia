@@ -213,6 +213,7 @@ function calcularGeometria(provs, mascara) {
 
 // Fronteras, costa y contorno de cada país según quién posee hoy cada provincia.
 function recalcularFronteras() {
+  if (GEO.bordes) return fronterasEuropa();
   const { cols, filas, prov, centro, esquina, vecinosDe } = GEO.rejilla, paises = {};
   let costa = '', fronteraPais = '', fronteraProv = '';
   for (let f = 0; f < filas; f++) for (let c = 0; c < cols; c++) {
@@ -476,7 +477,8 @@ function darAtributos(rng, provs, geo, libre) {
   for (const p of provs) {
     const tipo = p.capital ? 'capital' : p.fertil && p.mineral ? 'ambos' : p.fertil ? 'fertil' : p.mineral ? 'mineral' : 'ninguno';
     const m = MIX[tipo].map(v => Math.max(0.03, v + (rng() - 0.5) * 0.08)), suma = m.reduce((a, v) => a + v, 0);
-    p.mix = m.map(v => v / suma);
+    const pesoMilitar = p.capital ? 0.07 : 0.045;
+    p.mix = [...m.map(v => v / suma * (1 - pesoMilitar)), pesoMilitar];
   }
   // Con qué empieza cada jugador: una fábrica en la capital, una mina y dos granjas.
   for (const pid of humanos) {
@@ -496,12 +498,12 @@ function darAtributos(rng, provs, geo, libre) {
 // menos países de la IA, para que todo quepa. Si una semilla da un mapa cojo, prueba la siguiente.
 // humanos = 0 es el mundo libre del multijugador: ningún país reservado, todos se pueden elegir.
 // elegido: en el mapa secreto de Europa, el país que lleva el jugador.
-function generarMundo(semilla, tamano, humanos = 1, elegido) {
+function generarMundo(semilla, tamano, humanos = 1, elegido, actual = true) {
   const T = TAMANOS[tamano] || TAMANOS.mediano;
   const libre = humanos === 0;
   const propias = humanos > 1 ? T.propias - 2 : T.propias;
   const europa = humanos <= 1 && typeof esEuropa === 'function' && esEuropa(semilla);
-  let mundo = europa ? mundoEuropa(elegido, libre) : null;
+  let mundo = europa ? mundoEuropa(elegido, libre, actual) : null;
   for (let intento = 0; intento < 24 && !mundo; intento++) {
     const estricto = intento < 20;
     const rng = crearAzar((semilla >>> 0) + intento * 7919);

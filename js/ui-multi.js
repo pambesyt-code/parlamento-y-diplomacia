@@ -110,7 +110,7 @@ function htmlMapaSala() {
   const sel = mio && GEO.paises[mio] ? `<path class="f-sel" d="${GEO.paises[mio].contorno}"/>` : '';
   const P = mio && NACIONES[mio];
   return `<svg class="vista-mundo mapa-sala" viewBox="${x} ${y} ${w} ${h}" role="img" aria-label="Mapa para elegir país">
-      <rect class="vm-mar" x="${x}" y="${y}" width="${w}" height="${h}" rx="10"/>${formas}
+      <rect class="vm-mar" x="${x}" y="${y}" width="${w}" height="${h}" rx="10"/>${fondoCartografico()}${formas}
       <path class="f-prov" d="${GEO.fronteraProv}"/><path class="f-costa" d="${GEO.costa}"/><path class="f-pais" d="${GEO.fronteraPais}"/>${sel}${rotulos}</svg>
     <p class="vista-pie">${P ? `Has elegido ${esc(P.nombre)}: ${plural(provinciasDe(mio).length, 'provincia', 'provincias')}, ${P.gobierno.toLowerCase()}.`
       : `Pulsa un país del mapa para elegirlo. Hay ${Object.keys(NACIONES).length} y varios jugadores pueden compartir uno.`}</p>`;

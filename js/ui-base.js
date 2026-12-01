@@ -10,6 +10,8 @@ const chip = (texto, tipo = '') => `<span class="chip ${tipo}">${texto}</span>`;
 const pct = m => signo(Math.round((m - 1) * 100)) + '%';
 
 // Solo reescribe el elemento si el HTML ha cambiado: así no se cortan animaciones en curso.
+const fondoCartografico = () => GEO.fondo ? `<path class="tierra-contexto" d="${GEO.fondo}" fill-rule="evenodd" aria-hidden="true"/>` : '';
+
 function ponerHTML(el, html) {
   if (el._html === html) return false;
   el.innerHTML = html;

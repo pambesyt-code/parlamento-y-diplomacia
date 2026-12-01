@@ -3,6 +3,39 @@
 // Al publicar una versión: añadir su entrada arriba, aquí y en CHANGELOG.md.
 
 const TEXTO_NOVEDADES = `
+## 💾 Versión 2.6.1 — *«A salvo»* (01/12/2026)
+
+### ✨ Novedades
+
+- 💾 **Tres ranuras de guardado** en solitario. Guarda desde **Menú → Guardar o cargar partida** y recupera una ranura desde ahí o desde el menú principal. Cada ranura muestra el partido, el país y el mes de juego.
+- 🏛️ **Menú dentro de la partida**. El botón fijo de abajo a la izquierda abre los ajustes, la ayuda y la opción de volver al menú principal.
+
+### 🔧 Cambios
+
+- 🗂️ **El autoguardado tiene su propio espacio**. **Continuar partida** abre el último progreso automático. Guardar encima de una ranura ocupada o cargar otra partida mientras juegas pide confirmación.
+- 🎨 **Selectores con la estética del juego**. La configuración y las cámaras usan verde, marfil y latón, con el foco y la opción elegida visibles.
+
+---
+
+## 🗳️ Versión 2.6.0 — *«Comunidades y coaliciones»* (30/11/2026)
+
+### ✨ Novedades
+
+- 🛠️ **Partidas a medida**. Ajusta el tesoro, la estabilidad, el apoyo, la frecuencia de sucesos y las leyes en vigor desde el primer turno.
+- 🤝 **Parlamento a medida**. Cambia las bancadas, sus representantes, sus ideologías y símbolos. Reparte los **350 escaños iniciales** y asigna bloques de pacto.
+- 📍 **Elecciones autonómicas**. Presenta partidos solo en las comunidades que elijas, haz campaña y consulta los hemiciclos de **110 escaños**. Los gobiernos regionales pueden impulsar obras y becas según las competencias de las leyes vigentes.
+- 🗺️ **Europa con contornos geográficos**. Los 38 países jugables comparten cartografía. España incluye sus 50 provincias, Baleares, Canarias, Ceuta y Melilla.
+- 🎨 **Insignias por capas**. Combina texto, símbolos e imágenes, mueve y gira cada pieza y ajusta su color. El catálogo incluye símbolos históricos y la opción **Ningún símbolo**.
+- 🪖 **Militares como grupo electoral**. Su apoyo influye en el voto. El descontento y la baja estabilidad pueden dar lugar a crisis narrativas como intentos de golpe y revoluciones cívicas.
+
+### 🔧 Cambios
+
+- 🧭 **Posturas territoriales**. Combina tu ideología con una posición nacional, independentista o soberanista. El federalismo también se incorpora al ideario.
+- 📣 **Más decisiones con efectos electorales**. Las nuevas leyes y acciones de campaña pueden beneficiar a unos grupos y restarte apoyo entre otros.
+- 🗳️ **Resultados en Diplomacia**. Consulta los calendarios, escaños y coaliciones de las cámaras nacionales y autonómicas.
+
+---
+
 ## 📲 Versión 2.5.1 — *«En tu bolsillo»* (18/11/2026)
 
 ### ✨ Novedades
